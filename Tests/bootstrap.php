@@ -10,4 +10,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 // Provide stub interfaces/classes so LogokitIntegration can implement the
 // modern IntegrationsBundle interfaces during unit tests.
-require __DIR__ . '/stubs/MauticInterfaces.php';
+require __DIR__ . '/stubs/UnifiedIntegrationInterface.php';
+require __DIR__ . '/stubs/Integration.php';
+require __DIR__ . '/stubs/IntegrationInterface.php';
+require __DIR__ . '/stubs/BasicInterface.php';
