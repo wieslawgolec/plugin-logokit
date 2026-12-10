@@ -4,35 +4,48 @@ declare(strict_types=1);
 
 namespace MauticPlugin\MauticLogokitBundle\EventListener;
 
-use Mautic\LeadBundle\Event\LeadEvent;
-use Mautic\LeadBundle\LeadEvents;
-use Mautic\PluginBundle\Helper\IntegrationHelper;
 use MauticPlugin\MauticLogokitBundle\Helper\LookupHelper;
 use MauticPlugin\MauticLogokitBundle\Integration\LogokitIntegration;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
  * Optionally auto-enriches contacts on create/update when auto_update is enabled.
+ *
+ * Constructor arguments are intentionally loosely typed so the class remains
+ * unit-testable without a full Mautic container.
  */
 class LeadSubscriber implements EventSubscriberInterface
 {
     public function __construct(
         private LookupHelper $lookupHelper,
-        private ?IntegrationHelper $integrationHelper = null,
+        private ?object $integrationHelper = null,
     ) {
     }
 
+    /** @return array<string, array{0: string, 1: int}> */
     public static function getSubscribedEvents(): array
     {
+        $eventName = class_exists(\Mautic\LeadBundle\LeadEvents::class)
+            ? \Mautic\LeadBundle\LeadEvents::LEAD_POST_SAVE
+            : 'mautic.lead_post_save';
+
         return [
-            LeadEvents::LEAD_POST_SAVE => ['onLeadSave', 0],
+            $eventName => ['onLeadSave', 0],
         ];
     }
 
-    public function onLeadSave(LeadEvent $event): void
+    public function onLeadSave(object $event): void
     {
+        if (!method_exists($event, 'getLead')) {
+            return;
+        }
+
         $lead = $event->getLead();
-        if ($lead === null || method_exists($lead, 'isAnonymous') && $lead->isAnonymous()) {
+        if ($lead === null) {
+            return;
+        }
+
+        if (method_exists($lead, 'isAnonymous') && $lead->isAnonymous()) {
             return;
         }
 
@@ -41,7 +54,7 @@ class LeadSubscriber implements EventSubscriberInterface
             return;
         }
 
-        $fields = $this->extractContactFields($lead);
+        $fields     = $this->extractContactFields($lead);
         $enrichment = $this->enrichIfNeeded($fields, true);
 
         if ($enrichment === null) {
@@ -70,7 +83,7 @@ class LeadSubscriber implements EventSubscriberInterface
 
     private function getLogokitIntegration(): ?LogokitIntegration
     {
-        if ($this->integrationHelper === null) {
+        if ($this->integrationHelper === null || !method_exists($this->integrationHelper, 'getIntegrationObject')) {
             return null;
         }
 
@@ -80,7 +93,6 @@ class LeadSubscriber implements EventSubscriberInterface
     }
 
     /**
-     * @param object $lead
      * @return array{email?: string, company?: string, website?: string}
      */
     private function extractContactFields(object $lead): array
@@ -110,7 +122,6 @@ class LeadSubscriber implements EventSubscriberInterface
     }
 
     /**
-     * @param object $lead
      * @param array<string, mixed> $enrichment
      */
     private function applyEnrichment(object $lead, array $enrichment): void
@@ -122,14 +133,9 @@ class LeadSubscriber implements EventSubscriberInterface
                 continue;
             }
 
-            // Prefer setFieldValue if available (Mautic Lead entity)
             if (method_exists($lead, 'setFieldValue')) {
                 $lead->setFieldValue($field, $value);
             }
         }
-
-        // Optionally persist if the lead model is available later
-        // For now we only mutate the in-memory entity; the caller (or a follow-up listener)
-        // is responsible for saving if needed.
     }
 }
