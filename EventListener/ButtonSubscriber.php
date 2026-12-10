@@ -4,46 +4,55 @@ declare(strict_types=1);
 
 namespace MauticPlugin\MauticLogokitBundle\EventListener;
 
-/**
- * Injects "Lookup with LogoKit" buttons on Contact / Company list & detail views.
- */
-class ButtonSubscriber
+use Mautic\CoreBundle\CoreEvents;
+use Mautic\CoreBundle\Event\CustomButtonEvent;
+use Mautic\PluginBundle\Helper\IntegrationHelper;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
+use Symfony\Component\Routing\RouterInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+
+class ButtonSubscriber implements EventSubscriberInterface
 {
     public function __construct(
-        private object $integrationHelper,
-        private object $translator,
-        private object $router,
+        private IntegrationHelper $integrationHelper,
+        private TranslatorInterface $translator,
+        private RouterInterface $router,
     ) {
     }
 
-    /** @return array<string, array{0: string, 1: int}> */
     public static function getSubscribedEvents(): array
     {
         return [
-            'mautic.core_on_view_inject_custom_buttons' => ['injectViewButtons', 0],
+            CoreEvents::VIEW_INJECT_CUSTOM_BUTTONS => ['injectViewButtons', 0],
         ];
     }
 
-    /** @return array<string, mixed>|null */
-    public function buildLookupButton(string $routePrefix, bool $isBatch = false): ?array
+    public function injectViewButtons(CustomButtonEvent $event): void
     {
-        if (!method_exists($this->integrationHelper, 'getIntegrationObject')) {
-            return null;
+        $route = $event->getRoute();
+
+        if (!str_starts_with($route, 'mautic_contact_') && !str_starts_with($route, 'mautic_company_')) {
+            return;
         }
 
+        $isBatch = str_contains($route, 'index') || str_contains($route, 'list');
+
+        $button = $this->buildLookupButton($isBatch);
+        if ($button !== null) {
+            $event->addButton($button);
+        }
+    }
+
+    /** @return array<string, mixed>|null */
+    private function buildLookupButton(bool $isBatch = false): ?array
+    {
         $integration = $this->integrationHelper->getIntegrationObject('Logokit');
         if ($integration === false || !$integration->isPublished()) {
             return null;
         }
 
-        $action = $isBatch ? 'batchLookup' : 'lookup';
-        $caption = method_exists($this->translator, 'trans')
-            ? $this->translator->trans('mautic.plugin.logokit.button.caption')
-            : 'Lookup with LogoKit';
-
-        $href = method_exists($this->router, 'generate')
-            ? $this->router->generate('mautic_plugin_logokit_action', ['objectAction' => $action])
-            : '/s/logokit/' . $action;
+        $action  = $isBatch ? 'batchLookup' : 'lookup';
+        $caption = $this->translator->trans('mautic.plugin.logokit.button.caption');
 
         return [
             'attr' => [
@@ -51,29 +60,13 @@ class ButtonSubscriber
                 'data-toggle' => 'ajaxmodal',
                 'data-target' => '#MauticSharedModal',
                 'data-header' => $caption,
-                'href'        => $href,
+                'href'        => $this->router->generate('mautic_plugin_logokit_action', [
+                    'objectAction' => $action,
+                ]),
             ],
             'btnText'   => $caption,
             'iconClass' => 'ri-search-line',
             'priority'  => 0,
         ];
-    }
-
-    /** @return list<array<string, mixed>> */
-    public function getAvailableButtons(string $route): array
-    {
-        $buttons = [];
-
-        if (str_starts_with($route, 'mautic_contact_') || str_starts_with($route, 'mautic_company_')) {
-            $btn = $this->buildLookupButton(
-                str_starts_with($route, 'mautic_contact_') ? 'contact' : 'company',
-                str_contains($route, 'index') || str_contains($route, 'list')
-            );
-            if ($btn !== null) {
-                $buttons[] = $btn;
-            }
-        }
-
-        return $buttons;
     }
 }

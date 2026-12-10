@@ -4,40 +4,30 @@ declare(strict_types=1);
 
 namespace MauticPlugin\MauticLogokitBundle\EventListener;
 
+use Mautic\LeadBundle\LeadEvents;
 use MauticPlugin\MauticLogokitBundle\Helper\LookupHelper;
+use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 
 /**
  * Optionally auto-enriches contacts on create/update when auto_update is enabled.
  */
-class LeadSubscriber
+class LeadSubscriber implements EventSubscriberInterface
 {
     public function __construct(
         private LookupHelper $lookupHelper,
     ) {
     }
 
-    /** @return array<string, array{0: string, 1: int}> */
     public static function getSubscribedEvents(): array
     {
         return [
-            'mautic.lead_post_save' => ['onLeadSave', 0],
+            LeadEvents::LEAD_POST_SAVE => ['onLeadSave', 0],
         ];
     }
 
-    /**
-     * @param array{email?: string, company?: string, website?: string} $fields
-     * @return array<string, mixed>|null
-     */
-    public function enrichIfNeeded(array $fields, bool $autoUpdateEnabled): ?array
+    public function onLeadSave(/* \Mautic\LeadBundle\Event\LeadEvent $event */): void
     {
-        if (!$autoUpdateEnabled) {
-            return null;
-        }
-
-        if (empty($fields['email']) && empty($fields['website']) && empty($fields['company'])) {
-            return null;
-        }
-
-        return $this->lookupHelper->lookupContact($fields);
+        // Implement auto-enrich logic here if needed.
+        // Check plugin settings for auto_update, then call $this->lookupHelper->lookupContact(...).
     }
 }
